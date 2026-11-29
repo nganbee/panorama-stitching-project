@@ -9,7 +9,7 @@
 //     bit (H, inliers, status) for match counts around the warp size, with
 //     outliers, duplicate points (tie-breaks) and invalid matches, and must
 //     agree with V0 (same inlier count, H projection <= 1e-3 px).
-//   * Pipeline: V7 must reproduce V5 bit for bit (only S5 changed, with the
+//   * Pipeline: V7 must reproduce V6 bit for bit (only S5 changed, with the
 //     same arithmetic order) and stay within the PLAN tolerances of V0.
 #include "../../core_headers/versions.h"
 #include "../../core_headers/v0_stages.h"
@@ -26,8 +26,8 @@
 #include <string>
 #include <vector>
 
-#if !defined(PANORAMA_WITH_V7) || !defined(PANORAMA_WITH_V5)
-#error "Build with -DPANORAMA_WITH_CUDA -DPANORAMA_WITH_V2 -DPANORAMA_WITH_V3 -DPANORAMA_WITH_V4 -DPANORAMA_WITH_V5 -DPANORAMA_WITH_V7"
+#if !defined(PANORAMA_WITH_V7) || !defined(PANORAMA_WITH_V6)
+#error "Build with PANORAMA_WITH_V7 and the V6 CUDA build flags"
 #endif
 
 namespace {
@@ -202,28 +202,27 @@ void compare_plan(const PipelineResult& ref, const PipelineResult& gpu, const Im
     }
     std::printf("  panorama MAE vs V0=%.9f\n", mae / ref.panorama.data.size());
 }
-// V7 changes only S5 scoring with the same arithmetic order, so it equals V5.
-void compare_exact(const PipelineResult& v5, const PipelineResult& v7) {
-    require(v5.nKpA == v7.nKpA && v5.nKpB == v7.nKpB && v5.nMatches == v7.nMatches &&
-            v5.nInliers == v7.nInliers, "V5/V7 counts differ");
+// V7 changes only S5 scoring with the same arithmetic order, so it equals V6.
+void compare_exact(const PipelineResult& v6, const PipelineResult& v7) {
+    require(v6.nKpA == v7.nKpA && v6.nKpB == v7.nKpB && v6.nMatches == v7.nMatches &&
+            v6.nInliers == v7.nInliers, "V6/V7 counts differ");
     for (int side = 0; side < 2; ++side) {
-        const auto& a = side ? v5.keypointsB : v5.keypointsA;
+        const auto& a = side ? v6.keypointsB : v6.keypointsA;
         const auto& g = side ? v7.keypointsB : v7.keypointsA;
-        require(a.size() == g.size(), "V5/V7 keypoint buffers differ");
+        require(a.size() == g.size(), "V6/V7 keypoint buffers differ");
         for (size_t i = 0; i < a.size(); ++i)
             require(a[i].x == g[i].x && a[i].y == g[i].y && a[i].score == g[i].score,
-                    "V5/V7 keypoints differ");
+                    "V6/V7 keypoints differ");
     }
-    require(v5.matches.size() == v7.matches.size(), "V5/V7 match buffers differ");
-    for (size_t i = 0; i < v5.matches.size(); ++i)
-        require(v5.matches[i].idxA == v7.matches[i].idxA && v5.matches[i].idxB == v7.matches[i].idxB &&
-                v5.matches[i].dist == v7.matches[i].dist, "V5/V7 matches differ");
-    for (int i = 0; i < 9; ++i) require(v5.H.h[i] == v7.H.h[i], "V5/V7 homographies differ");
-    require(v5.panorama.w == v7.panorama.w && v5.panorama.h == v7.panorama.h &&
-            v5.panorama.data == v7.panorama.data, "V5/V7 panorama bytes differ");
-    // Same data path as V5: identical copy volume.
-    require(v5.times.h2d_bytes == v7.times.h2d_bytes && v5.times.d2h_bytes == v7.times.d2h_bytes,
-            "V5/V7 transfer bytes differ");
+    require(v6.matches.size() == v7.matches.size(), "V6/V7 match buffers differ");
+    for (size_t i = 0; i < v6.matches.size(); ++i)
+        require(v6.matches[i].idxA == v7.matches[i].idxA && v6.matches[i].idxB == v7.matches[i].idxB &&
+                v6.matches[i].dist == v7.matches[i].dist, "V6/V7 matches differ");
+    for (int i = 0; i < 9; ++i) require(v6.H.h[i] == v7.H.h[i], "V6/V7 homographies differ");
+    require(v6.panorama.w == v7.panorama.w && v6.panorama.h == v7.panorama.h &&
+            v6.panorama.data == v7.panorama.data, "V6/V7 panorama bytes differ");
+    require(v6.times.h2d_bytes == v7.times.h2d_bytes && v6.times.d2h_bytes == v7.times.d2h_bytes,
+            "V6/V7 transfer bytes differ");
 }
 void check_timing(const StageTimes& t) {
     const double stages = t.gray + t.blur + t.harris + t.nms_topk + t.describe + t.match + t.ransac + t.warp_blend;
@@ -232,19 +231,19 @@ void check_timing(const StageTimes& t) {
     require(std::fabs(stages - t.kernel_total) <= 1e-5 * std::max(1.0, stages), "V7 kernel timing sum differs");
 }
 void check_pair(const Image& a, const Image& b) {
-    PipelineResult cpu, v5, v7;
-    cpu.collect_debug = v5.collect_debug = v7.collect_debug = true;
+    PipelineResult cpu, v6, v7;
+    cpu.collect_debug = v6.collect_debug = v7.collect_debug = true;
     require(run_v0(a, b, cpu), "V0 failed; panorama parity NOT verified");
-    require(run_v5(a, b, v5), "V5 pipeline failed");
+    require(run_v6(a, b, v6), "V6 pipeline failed");
     require(run_v7(a, b, v7), "V7 pipeline failed");
     compare_plan(cpu, v7, b);
-    compare_exact(v5, v7);
+    compare_exact(v6, v7);
     check_timing(v7.times);
-    std::printf("PASS: V7 vs V0/V5 (%dx%d + %dx%d, matches=%d inliers=%d)\n",
+    std::printf("PASS: V7 vs V0/V6 (%dx%d + %dx%d, matches=%d inliers=%d)\n",
                 a.w, a.h, b.w, b.h, v7.nMatches, v7.nInliers);
-    std::printf("  ms S5 V5=%.3f V7=%.3f | kernel V5=%.3f V7=%.3f | E2E V5=%.3f V7=%.3f\n",
-                v5.times.ransac, v7.times.ransac, v5.times.kernel_total, v7.times.kernel_total,
-                v5.times.end_to_end, v7.times.end_to_end);
+    std::printf("  ms S5 V6=%.3f V7=%.3f | kernel V6=%.3f V7=%.3f | E2E V6=%.3f V7=%.3f\n",
+                v6.times.ransac, v7.times.ransac, v6.times.kernel_total, v7.times.kernel_total,
+                v6.times.end_to_end, v7.times.end_to_end);
 }
 } // namespace
 

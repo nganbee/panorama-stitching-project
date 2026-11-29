@@ -4,9 +4,9 @@
 // External sources: none.
 //
 // V7 changes only how S5 computes inlier scores. Everything else (S1-S4, S6,
-// GPU data residency) is inherited unchanged from the latest integrated
-// version (V5 device-pointer stages in v5_stages.h). The function below has the
-// same contract as v5::ransac_homography: device keypoints/matches in, device
+// GPU data residency) follows V6, which uses the V5 device-pointer stages for S1-S4.
+// The function has the same contract as v5::ransac_homography: device
+// keypoints/matches in, device
 // homography result out, plus a host copy for status/reporting.
 //
 // Kept identical to V0/V1/V5: deterministic MT19937 sample sequence (seed

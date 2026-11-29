@@ -3,20 +3,14 @@
 // Description: V7 end-to-end CUDA pipeline: S5 RANSAC with one warp per hypothesis.
 // External sources: none.
 //
-// V7 inherits the latest integrated pipeline, V5 (V1 S1-S3, V2 S4 tiling,
-// V3 S6 compressed crop, V4 S6 warp, GPU data residency), and changes ONLY S5:
-// v5::ransac_homography -> v7::ransac_homography (warp-per-hypothesis inlier
-// scoring, v7_stage5.cu). Buffers, data path, timing and byte accounting are
-// the V5 ones, so V5 -> V7 isolates the S5 optimization.
-//
-// PLAN note: V7 is planned on top of V6. V6 (owner Khánh) is not merged yet,
-// so V7 is built on V5 as PLAN allows ("có thể thử trên nhánh riêng trước khi
-// V6 hoàn thành"). When V6 lands, replace the S4/S6 call(s) below with the V6
-// functions; S5 needs no change.
+// V7 inherits V6's device-resident pipeline: the shared V5 stages S1-S4
+// and the V6 tile rejection kernel for S6. Only S5 changes, to the
+// warp-per-hypothesis RANSAC in v7_stage5.cu.
 
 #include "v7_pipeline.h"
-#include "v5_pipeline.h"
+#include "v6_pipeline.h"
 #include "../core_headers/v5_stages.h"
+#include "../core_headers/v6_stages.h"
 #include "../core_headers/v7_stages.h"
 #include "../core_headers/cuda_utils.cuh"
 #include <cuda_runtime.h>
@@ -27,8 +21,8 @@
 #include <utility>
 #include <vector>
 
-#if !defined(PANORAMA_WITH_CUDA) || !defined(PANORAMA_WITH_V5)
-#error "V7 builds on V5: define PANORAMA_WITH_CUDA, PANORAMA_WITH_V2, PANORAMA_WITH_V3, PANORAMA_WITH_V4 and PANORAMA_WITH_V5"
+#if !defined(PANORAMA_WITH_CUDA) || !defined(PANORAMA_WITH_V6)
+#error "V7 builds on V6: enable PANORAMA_WITH_CUDA and PANORAMA_WITH_V6 with its prerequisites"
 #endif
 
 namespace {
@@ -167,7 +161,7 @@ bool run_v7(const Image& A, const Image& B, PipelineResult& out) {
 
         // S6: reuses the resident A/B buffers and the device H.
         measure(out.times.warp_blend, [&] {
-            v5::warp_blend(rgb_a.data, A.w, A.h, rgb_b.data, B.w, B.h,
+            v6::warp_blend(rgb_a.data, A.w, A.h, rgb_b.data, B.w, B.h,
                            device_homography.data, out.panorama);
         });
         v1_cuda::check(cudaDeviceSynchronize());
@@ -201,7 +195,7 @@ bool cuda_selftest_v7() {
                         x + 12 < a.w ? a.data[(static_cast<size_t>(y) * a.w + x + 12) * 3 + c] : 0;
         PipelineResult reference, warp;
         reference.collect_debug = warp.collect_debug = true;
-        const bool ok_reference = run_v5(a, b, reference);
+        const bool ok_reference = run_v6(a, b, reference);
         const bool ok_warp = run_v7(a, b, warp);
         bool same = ok_reference && ok_warp &&
                     reference.nKpA == warp.nKpA && reference.nKpB == warp.nKpB &&
@@ -213,7 +207,7 @@ bool cuda_selftest_v7() {
                     reference.times.h2d_bytes == warp.times.h2d_bytes &&
                     reference.times.d2h_bytes == warp.times.d2h_bytes;
         for (int i = 0; same && i < 9; ++i) same = reference.H.h[i] == warp.H.h[i];
-        std::printf("V7 CUDA selftest %s (V5 vs V7: identical=%d, inliers=%d, "
+        std::printf("V7 CUDA selftest %s (V6 vs V7: identical=%d, inliers=%d, "
                     "S5 ransac %.3f -> %.3f ms)\n",
                     same ? "PASS" : "FAIL", same ? 1 : 0, warp.nInliers,
                     reference.times.ransac, warp.times.ransac);
