@@ -1,4 +1,4 @@
-// V6 inherits V5 verbatim except the S4 matcher call.
+// V6 uses V5's resident pipeline with the S6 tile rejection kernel.
 // Authors: Nguyen Duy Khanh; assisted by OpenAI Codex.
 #include "v6_pipeline.h"
 #include "v5_pipeline.h"
@@ -128,7 +128,7 @@ bool run_v6(const Image& A, const Image& B, PipelineResult& out) {
 
         // S4.
         measure(out.times.match, [&] {
-            match_count = v6::match(descriptors_a.data, descriptor_count_a,
+            match_count = v5::match(descriptors_a.data, descriptor_count_a,
                                     descriptors_b.data, descriptor_count_b, matches.data);
         });
         out.nMatches = match_count;
@@ -153,7 +153,7 @@ bool run_v6(const Image& A, const Image& B, PipelineResult& out) {
 
         // S6: reuses the resident A/B buffers and the device H.
         measure(out.times.warp_blend, [&] {
-            v5::warp_blend(rgb_a.data, A.w, A.h, rgb_b.data, B.w, B.h,
+            v6::warp_blend(rgb_a.data, A.w, A.h, rgb_b.data, B.w, B.h,
                            device_homography.data, out.panorama);
         });
         v1_cuda::check(cudaDeviceSynchronize());
@@ -189,6 +189,6 @@ bool cuda_selftest_v6() {
                baseline.matches[i].idxB == target.matches[i].idxB &&
                baseline.matches[i].dist == target.matches[i].dist;
     for (int i=0; i<9; ++i) same &= baseline.H.h[i] == target.H.h[i];
-    std::printf("V6 S4 warp/query selftest %s\n",same ? "PASS" : "FAIL");
+    std::printf("V6 S6 warp/blend selftest %s\n",same ? "PASS" : "FAIL");
     return same;
 }

@@ -16,7 +16,7 @@ def main():
     parser.add_argument('--run-dir', type=Path, required=True)
     parser.add_argument('--version', type=int, choices=(5, 6), default=5)
     parser.add_argument('--case', choices=[case for case, _, _ in cases()],
-                        help='Profile this exact case instead of selecting the largest V5 S4 time')
+                        help='Profile this exact case instead of selecting the largest V5 S6 time')
     args = parser.parse_args()
     directory = args.run_dir / 'profiling'
     if args.case:
@@ -31,14 +31,14 @@ def main():
             continue
         data = load_report(args.run_dir / f'{case}_v5.json')
         if data and data.get('status') == 'ok':
-            candidates.append((data['timings_ms']['match'], case, left, right))
+            candidates.append((data['timings_ms']['warp_blend'], case, left, right))
     if not candidates:
         manifest['status'] = 'baseline_unavailable'
     else:
         _, case, left, right = max(candidates)
         manifest['case'] = case
         prefix = directory / f'{case}_v{args.version}'
-        expected = 'nearest_tiled_kernel' if args.version == 5 else 'nearest_warp_kernel'
+        expected = f'warp_blend_v{args.version}_kernel'
         target = ['build/benchmark_v6_pair', str(left), str(right), str(prefix)+'.png',
                   str(args.version), '5', str(prefix)+'_diagnostic_timing.json']
 
@@ -59,11 +59,12 @@ def main():
             if code == 0 and report.is_file() and report.stat().st_size:
                 code, text = invoke(['nsys', 'stats', '--report', 'cuda_gpu_kern_sum,cuda_gpu_mem_time_sum',
                                      '--format', 'csv', str(report)], f'v{args.version}_nsys_stats.csv')
-                if code == 0 and expected in text:
+                if code == 0 and expected in text and (
+                        args.version == 5 or 'classify_warp_tiles_kernel' in text):
                     manifest.update(status='collected', tool='nsys', report=str(report),
                                     summary=str(directory / f'v{args.version}_nsys_stats.csv'))
         if manifest['status'] != 'collected' and shutil.which('ncu'):
-            code, _ = invoke(['ncu', '--set', 'basic', '--kernel-name', 'regex:.*nearest.*',
+            code, _ = invoke(['ncu', '--set', 'basic', '--kernel-name', f'regex:.*{expected}.*',
                               '--launch-count', '2', '--force-overwrite', '--export', str(prefix), *target],
                              f'v{args.version}_ncu.log')
             report = Path(str(prefix)+'.ncu-rep')

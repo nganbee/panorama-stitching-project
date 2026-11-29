@@ -1,6 +1,7 @@
 // V6 pipeline parity vs V0/V5; synthetic pairs and error cases.
 // Authors: Nguyen Duy Khanh; assisted by OpenAI Codex.
 #include "../../core_headers/versions.h"
+#include "../../core_headers/v6_stages.h"
 #include "../../libraries/stb_image.h"
 #include <algorithm>
 #include <cmath>
@@ -32,6 +33,23 @@ Image random_image(int w, int h) {
     std::mt19937 rng(2026);
     for (auto& value : image.data) value = static_cast<uint8_t>(rng() & 255u);
     return image;
+}
+void check_warp_tiles() {
+    const Image a = random_image(98, 87), b = random_image(67, 43);
+    const Homography cases[] = {
+        {{1,0,0, 0,1,0, 0,0,1}},
+        {{1,0,127.00000005, 0,1,-9, 0,0,1}}, // sample tolerance and partial tiles
+        {{-1,0,71, 0,1,-13, 0,0,1}},          // negative inverse denominator
+        {{1,0.02,300, -0.01,1,7, 0.005,0,1}}  // inverse pole inside the canvas
+    };
+    int total_rejected = 0;
+    for (const Homography& h : cases) {
+        int rejected = 0;
+        require(v6::verify_warp_tiles(a,b,h,rejected), "S6 tiled/full mask or crop differs");
+        total_rejected += rejected;
+    }
+    require(total_rejected > 0, "Synthetic cases did not exercise tile rejection");
+    std::puts("PASS: S6 tile rejection preserves canvas mask, crop and panorama");
 }
 void project_compare(const Homography& a, const Homography& b, double x, double y) {
     const double da = a.h[6] * x + a.h[7] * y + a.h[8], db = b.h[6] * x + b.h[7] * y + b.h[8];
@@ -71,7 +89,7 @@ void compare_plan(const PipelineResult& ref, const PipelineResult& gpu, const Im
     }
     std::printf("  panorama MAE vs V0=%.9f\n", mae / ref.panorama.data.size());
 }
-// V6 changes only S4 work distribution, so it must equal V5 exactly.
+// V6 only skips S6 projections that cannot sample image B.
 void compare_exact(const PipelineResult& v4, const PipelineResult& v5) {
     require(v4.nKpA == v5.nKpA && v4.nKpB == v5.nKpB && v4.nMatches == v5.nMatches &&
             v4.nInliers == v5.nInliers, "V5/V6 counts differ");
@@ -116,6 +134,7 @@ int main(int argc, char** argv) {
     try {
         if (argc == 3) { check_pair(load(argv[1]), load(argv[2])); return 0; }
         if (argc != 1) { std::fprintf(stderr, "Usage: %s [left right]\n", argv[0]); return 2; }
+        check_warp_tiles();
         const Image a = random_image(193, 157);
         check_pair(a, a);
         Image b = a;

@@ -60,7 +60,7 @@ inline PipelineFn get_version(int v) {
         case 5: return run_v5; // GPU data residency
 #endif
 #ifdef PANORAMA_WITH_V6
-        case 6: return run_v6; // S4 one warp per query
+        case 6: return run_v6; // S6 conservative tile rejection
 #endif
 #endif
         default: return nullptr;

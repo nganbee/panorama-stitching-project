@@ -66,7 +66,7 @@ class ReportingTests(unittest.TestCase):
                 bench.write_json(directory/'case_verification.json',dict(status=status,checks={'matches':status=='pass'}))
                 row=bench.summarize(directory,'optimized')[0]
                 self.assertEqual(row['status'],status)
-                self.assertEqual('v5_over_v6_match_speedup' in row,status=='pass')
+                self.assertEqual('v5_over_v6_warp_blend_speedup' in row,status=='pass')
 
     def test_baseline_and_optimized_use_versions_0_5_6(self):
         environment={'gpu':{'text':'test GPU'},'session':'test-session'}
@@ -92,7 +92,7 @@ class ReportingTests(unittest.TestCase):
             directory=directory/'comparison'
             row=bench.load_report(directory/'summary.json')[0]
             self.assertEqual(row['status'],'pass')
-            self.assertEqual(row['v5_over_v6_match_speedup'],1.)
+            self.assertEqual(row['v5_over_v6_warp_blend_speedup'],1.)
 
     def test_comparison_alternates_gpu_order_and_keeps_baseline(self):
         environment={'gpu':{'text':'test GPU'},'session':'test-session'}
@@ -155,7 +155,7 @@ class ReportingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             directory=Path(root)
             bench.write_json(directory/f'{case}_v5.json',report())
-            other=report(); other['timings_ms']['match']=100.
+            other=report(); other['timings_ms']['warp_blend']=100.
             bench.write_json(directory/'location2_medium_1080p_v5.json',other)
             with patch.object(profiler,'environment',return_value={}), patch.object(profiler.shutil,'which',return_value=None):
                 for version in (5,6):

@@ -151,7 +151,7 @@ def summarize(directory, phase):
             data = load_report(directory / f'{case}_v{version}.json')
             valid[version] = timing_fields(row, version, data) if data else False
         if valid[5]:
-            row['v5_S4_kernel_share'] = row['v5_match_ms'] / row['v5_kernel_total_ms']
+            row['v5_S6_kernel_share'] = row['v5_warp_blend_ms'] / row['v5_kernel_total_ms']
         verification = load_report(directory / f'{case}_verification.json')
         if verification:
             row['verification_status'] = verification['status']
@@ -162,7 +162,7 @@ def summarize(directory, phase):
             if verification['status'] == 'pass' and all(valid.values()) and paired_ok:
                 row['status'] = 'pass'
                 for version in (0, 5):
-                    for metric in ('match', 'end_to_end'):
+                    for metric in ('warp_blend', 'end_to_end'):
                         denominator = row[f'v6_{metric}_ms']
                         row[f'v{version}_over_v6_{metric}_speedup'] = (
                             row[f'v{version}_{metric}_ms'] / denominator if denominator > 0 else None)

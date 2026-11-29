@@ -17,14 +17,11 @@ pipeline=(src/integration/v0_pipeline.cpp
           src/stage_implementations/v2_stage4.cu
           src/stage_implementations/v3_stage6.cu src/stage_implementations/v4_stage6.cu
           src/stage_implementations/v5_stage4.cu src/stage_implementations/v5_stage6.cu
-          src/stage_implementations/v6_stage4.cu
+          src/stage_implementations/v6_stage6.cu
           src/cuda/cuda_pipeline.cu src/cuda/v2_pipeline.cu src/cuda/v3_pipeline.cu
           src/cuda/v4_pipeline.cu src/cuda/v5_pipeline.cu src/cuda/v6_pipeline.cu)
 nvcc "${flags[@]}" src/integration/main.cpp "${pipeline[@]}" \
     src/libraries/stb_impl.cpp -o build/stitch_v6
-nvcc "${flags[@]}" src/tools/v6/test_matching.cu \
-    src/stage_implementations/v0_stage34.cpp \
-    src/stage_implementations/v5_stage4.cu -o build/stage4_v6_selftest
 nvcc "${flags[@]}" src/tools/v6/test_pipeline.cpp "${pipeline[@]}" \
     src/libraries/stb_impl.cpp -o build/test_v6_pipeline
 nvcc "${flags[@]}" src/tools/v6/benchmark_pair.cpp "${pipeline[@]}" \

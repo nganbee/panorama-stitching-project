@@ -1,13 +1,10 @@
 // Authors: Nguyen Duy Khanh; verification assisted by OpenAI Codex.
-// External sources: none. Untimed S4 and full-pipeline result verification.
+// External sources: none. Untimed S6 and full-pipeline result verification.
 #include "../../core_headers/versions.h"
-#include "../../core_headers/v0_stages.h"
-#include "../../core_headers/v1_stages.h"
-#include "../../core_headers/v2_stages.h"
+#include "../../core_headers/v6_stages.h"
 #include "../../core_headers/report_io.h"
 #include "../../libraries/stb_image.h"
 #include "../v2/verify_helpers.h"
-#include "match_host.h"
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -27,17 +24,6 @@ Image load(const char* path) {
     image.data.assign(data, data + size_t(image.w)*image.h*3);
     stbi_image_free(data); return image;
 }
-struct Features { std::vector<Keypoint> kp; std::vector<Descriptor> desc; };
-Features extract(const Image& image) {
-    // Reuse inherited V1 extraction to supply identical inputs to the three matchers.
-    // V6 does not modify or re-test the internal S1-S3 implementations here.
-    Gray gray,blur,response;
-    Features features;
-    v1_rgb_to_gray(image,gray); v1_gaussian_blur(gray,blur);
-    v1_harris_response(blur,response); v1_nms_topk(response,features.kp);
-    v1_describe(blur,features.kp,features.desc);
-    return features;
-}
 void compare(const Image& b, const PipelineResult& ref,
              const PipelineResult& target, const std::string& label, bool exact) {
     check(label+"_keypoints",v2_equal_keypoints(ref.keypointsA,target.keypointsA) &&
@@ -47,6 +33,7 @@ void compare(const Image& b, const PipelineResult& ref,
     const double error = v2_projection_error(ref.H,target.H,b.w,b.h,ref.keypointsB);
     metrics[label+"_projection_error_px"] = error;
     check(label+"_projection",error <= (exact ? 0 : 1e-3));
+    if (exact) check(label+"_homography",std::equal(ref.H.h,ref.H.h + 9,target.H.h));
     const bool shape = ref.panorama.w==target.panorama.w && ref.panorama.h==target.panorama.h &&
                        ref.panorama.data.size()==target.panorama.data.size();
     check(label+"_panorama_shape",shape);
@@ -84,12 +71,6 @@ int main(int argc, char** argv) {
     std::string status="error", error;
     try {
         const Image a=load(argv[1]), b=load(argv[2]);
-        const Features ga=extract(a), gb=extract(b);
-        std::vector<Match> m0,m1,m2;
-        v0_match(ga.desc,gb.desc,m0); match5(ga.desc,gb.desc,m1); match6(ga.desc,gb.desc,m2);
-        check("S4_same_input_V0_V5",v2_equal_matches(m0,m1));
-        check("S4_same_input_V0_V6",v2_equal_matches(m0,m2));
-        check("S4_same_input_V5_V6",v2_equal_matches(m1,m2));
         PipelineResult results[3]; bool success[3];
         const int versions[] = {0,5,6};
         for (int v=0; v<3; ++v) {
@@ -103,6 +84,9 @@ int main(int argc, char** argv) {
         } else {
             compare(b,results[0],results[2],"V0_V6",false);
             compare(b,results[1],results[2],"V5_V6",true);
+            int rejected_tiles = 0;
+            check("V6_S6_canvas_mask_crop",v6::verify_warp_tiles(a,b,results[1].H,rejected_tiles));
+            metrics["V6_S6_rejected_tiles"] = rejected_tiles;
             bool ok=true; for (const auto& item:checks) ok &= item.second;
             status=ok ? "pass" : "correctness_failed";
         }
