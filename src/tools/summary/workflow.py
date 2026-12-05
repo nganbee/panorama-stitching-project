@@ -366,7 +366,7 @@ class SummaryWorkflow:
     def _show_version(self, v):
         rows = self.measurements.loc[self.measurements.version.eq(v)].copy()
         good = rows.loc[rows.eligible].copy()
-        display(Markdown(f"Source [{SOURCES[v]}]({SOURCES[v]})"))
+        display(Markdown(f"Source [{SOURCES[v]}]({SOURCES[v]}) · GPU: `{self.gpu}`"))
         if not good.empty:
             stage_vals = good[STAGES].to_numpy()
             order = np.argsort(-stage_vals, axis=1)
@@ -435,8 +435,9 @@ class SummaryWorkflow:
             if process.returncode == 0 and report.exists():
                 result["trace"] = str(report)
                 for kind, (report_name, label) in REPORTS.items():
-                    stats = run([nsys, "stats", "--report", report_name, "--format", "csv",
-                                 "--output", "-", report], log=output / f"{kind}.log", check=False)
+                    stats = run([nsys, "stats", "--force-export=true", "--report", report_name,
+                                 "--format", "csv", "--output", "-", report],
+                                log=output / f"{kind}.log", check=False)
                     if stats.returncode == 0:
                         table = parse_nsys(stats.stdout, label)
                         if not table.empty:
@@ -580,6 +581,7 @@ class SummaryWorkflow:
         self._profile_focus(v, config)
 
     def summary(self):
+        print(f"GPU: {self.gpu}")
         eligible = self.measurements.pivot(index="case", columns="version", values="eligible")
         common_cases = eligible.index[eligible.reindex(columns=list(VERSIONS), fill_value=False).all(axis=1)]
         common = self.measurements.loc[self.measurements.case.isin(common_cases)].copy()
