@@ -357,8 +357,6 @@ class SummaryWorkflow:
     def show_version(self, version):
         if version not in VERSIONS:
             raise ValueError(f"Version không hợp lệ: {version}")
-        if version:
-            display(Markdown(f"**Cách triển khai V{version}.** {TRANSITIONS[version]['idea']}"))
         self._show_version(version)
         if version:
             self._show_transition(version)
@@ -366,17 +364,14 @@ class SummaryWorkflow:
     def _show_version(self, v):
         rows = self.measurements.loc[self.measurements.version.eq(v)].copy()
         good = rows.loc[rows.eligible].copy()
-        display(Markdown(f"Source [{SOURCES[v]}]({SOURCES[v]}) · GPU: `{self.gpu}`"))
+        display(Markdown(f"GPU: `{self.gpu}`"))
         if not good.empty:
             stage_vals = good[STAGES].to_numpy()
             order = np.argsort(-stage_vals, axis=1)
             good["stage #1"] = [STAGES[i] for i in order[:, 0]]
-            good["tỷ trọng #1 (%)"] = 100 * stage_vals[np.arange(len(good)), order[:, 0]] / good["compute"]
-            good["stage #2"] = [STAGES[i] for i in order[:, 1]]
-            good["tỷ trọng #2 (%)"] = 100 * stage_vals[np.arange(len(good)), order[:, 1]] / good["compute"]
             good["copy / E2E (%)"] = 100 * good["copy"] / good["end_to_end"]
-            display(good[["case", *STAGES, "h2d", "d2h", "residual", "kernel_total", "end_to_end", "end_to_end_min",
-                          "stage #1", "tỷ trọng #1 (%)", "stage #2", "tỷ trọng #2 (%)", "copy / E2E (%)"]].round(3))
+            if v == 0:
+                display(good[["case", *STAGES, "end_to_end", "end_to_end_min", "stage #1"]].round(3))
             counts = good["stage #1"].value_counts()
             description = ", ".join(f"{stage} ở {count}/{len(good)} ca" for stage, count in counts.items())
             print(f"Stage chi phối phần tính toán V{v}: {description}.")
@@ -402,13 +397,10 @@ class SummaryWorkflow:
             return
         for case in self.profile_cases:
             p = self.profile_gpu(v, case)
-            print(f"Nsight V{v} | {case} | {p['gpu']} | {p['status']} | {p['directory']}")
-            if "kernel" in p["tables"]:
-                display(p["tables"]["kernel"].head(6).round(3))
-            if "copy" in p["tables"]:
-                display(p["tables"]["copy"].head(4).round(3))
-            if "api" in p["tables"]:
-                display(p["tables"]["api"].head(3).round(3))
+            if case == self.profile_cases[-1]:
+                print(f"Nsight V{v} | {case} | {p['status']}")
+                if "kernel" in p["tables"]:
+                    display(p["tables"]["kernel"].head(5).round(3))
 
     def profile_gpu(self, version, case):
         key = (version, case)
@@ -534,24 +526,17 @@ class SummaryWorkflow:
         pair = self._paired(v)
         pair.to_csv(self.out / f"v{v-1}_to_v{v}.csv", index=False)
         ok = pair.loc[pair.eligible_pair]
-        cols = ["case", "eligible_pair", f"{focus}_before", f"{focus}_after", f"{focus}_speedup",
-                "end_to_end_before", "end_to_end_after", "end_to_end_speedup",
-                "delta_compute", "delta_copy", "delta_residual"]
-        if v == 5:
-            cols += ["transfer_bytes_before", "transfer_bytes_after", "delta_transfer_bytes"]
-        display(Markdown(f"**V{v-1} → V{v} · mục tiêu {focus} · thời gian tính bằng ms**"))
-        display(pair[cols].round(3))
         if v == 1 and not ok.empty:
-            display(ok[["case", *[f"{s}_speedup" for s in STAGES], "end_to_end_speedup"]].round(3))
+            stage_gm = pd.DataFrame(
+                {f"{s} (×)": [gm(ok[f"{s}_speedup"])] for s in STAGES} | {"E2E (×)": [gm(ok["end_to_end_speedup"])]},
+                index=["Speedup trung bình nhân (V0→V1)"],
+            )
+            display(stage_gm.round(2))
         if len(ok) != len(pair):
             display(pair.loc[~pair.eligible_pair, ["case", "correctness_before", "correctness_after",
                                                    "adjacent_pass_after", "error_before", "error_after"]])
         if not ok.empty:
-            per_res = ok.groupby("resolution").agg(
-                n=("case", "size"), speedup_muc_tieu=(f"{focus}_speedup", gm),
-                speedup_e2e=("end_to_end_speedup", gm))
-            display(per_res.round(3))
-            for label, metric in (("Mục tiêu", focus), ("End-to-end", "end_to_end")):
+            for label, metric in ((f"Mục tiêu ({focus})", focus), ("End-to-end", "end_to_end")):
                 ratios = valid_ratios(ok[f"{metric}_speedup"])
                 if len(ratios):
                     print(f"{label}: {(ratios > 1).sum()}/{len(ratios)} ca nhanh hơn; trung bình nhân {gm(ratios):.3f}×.")
@@ -572,10 +557,9 @@ class SummaryWorkflow:
                     slower["delta_copy_ngoai_muc_tieu_ms"] = 0.0
                 else:
                     slower["delta_compute_ngoai_muc_tieu_ms"] -= slower.delta_muc_tieu_ms
-                display(Markdown("**Các ca end-to-end chậm hơn.** Delta là thời gian bản sau trừ bản trước."))
+                display(Markdown("**Các ca end-to-end chậm hơn** (delta = bản sau − bản trước):"))
                 display(slower[["case", "delta_muc_tieu_ms", "delta_compute_ngoai_muc_tieu_ms",
                                 "delta_copy_ngoai_muc_tieu_ms", "delta_residual", "delta_end_to_end"]].round(3))
-                print("Residual là E2E trừ compute và copy. Dùng profile đúng ca để khoanh vùng cấp phát, launch hoặc đồng bộ.")
         else:
             print("Chưa có cặp đạt timing và correctness để kết luận speedup.")
         self._profile_focus(v, config)
